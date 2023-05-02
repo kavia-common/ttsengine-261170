@@ -17,6 +17,7 @@
  * limitations under the License.
 */
 
+#include "TTSClientPrivateCOMRPC.h"
 #include "TTSClientPrivateJsonRPC.h"
 #include "TTSClientPrivateRtRemote.h"
 #include "logger.h"
@@ -34,6 +35,37 @@ namespace TTS {
 
 // --- //
 
+TTSClient::Backend getTTSBackend() {
+    static const char *kCOMRPC = "comrpc";
+    static const char *kJSONRPC = "jsonrpc";
+
+    static const char *backendEnv = getenv("TTS_CLIENT_BACKEND");
+    static const char *thunderClientEnv = getenv("TTS_USE_THUNDER_CLIENT"); // will go away eventually
+
+    const char *backendConfig = nullptr;
+#ifdef TTS_DEFAULT_BACKEND
+    backendConfig = TTS_DEFAULT_BACKEND;
+#endif
+
+    TTSLOG_INFO("TTSClient Backend: default=\"%s\", TTS_CLIENT_BACKEND=\"%s\", TTS_USE_THUNDER_CLIENT=\"%s\"",
+            backendConfig ? backendConfig : "", backendEnv ? backendEnv : "", thunderClientEnv ? thunderClientEnv : "");
+
+    if(backendEnv)
+        backendConfig = backendEnv;
+
+    TTSClient::Backend backend = TTSClient::RTREMOTE;
+    if(backendConfig) {
+        if(strncasecmp(backendConfig, kCOMRPC, strlen(kCOMRPC)) == 0)
+            backend = TTSClient::COM;
+        else if(strncasecmp(backendConfig, kJSONRPC, strlen(kJSONRPC)) == 0)
+            backend = TTSClient::JSON;
+    }
+
+    if(thunderClientEnv)
+        backend = TTSClient::JSON;
+
+    return backend;
+}
 
 TTSClient *TTSClient::create(TTSConnectionCallback *callback, bool discardRtDispatching)
 {
@@ -41,20 +73,32 @@ TTSClient *TTSClient::create(TTSConnectionCallback *callback, bool discardRtDisp
     std::lock_guard<std::mutex> lock(mutex);
 
     // Check if TTSEngine is running
-    if(getenv("TTS_USE_THUNDER_CLIENT") ? true : isProgramRunning(TTS_ENGINE_PROGRAM_NAME)) {
+    TTSClient::Backend backend = getTTSBackend();
+    if((backend == RTREMOTE) ? isProgramRunning(TTS_ENGINE_PROGRAM_NAME) : true) {
         TTSLOG_INFO("TTSEngine is running");
-        return new TTSClient(callback, discardRtDispatching);
+        return new TTSClient(backend, callback, discardRtDispatching);
     } else {
         TTSLOG_ERROR("TTSEngine is not running, TTSClient can't be instantiated");
         return NULL;
     }
 }
 
-TTSClient::TTSClient(TTSConnectionCallback *callback, bool discardRtDispatching) {
-    if(getenv("TTS_USE_THUNDER_CLIENT")) {
-        m_priv = new TTSClientPrivateJsonRPC(callback, discardRtDispatching);
-    } else {
-        m_priv = new TTSClientPrivateRtRemote(callback, discardRtDispatching);
+TTSClient::TTSClient(Backend backend, TTSConnectionCallback *callback, bool discardRtDispatching) {
+    switch(backend) {
+        case COM:
+            TTSLOG_INFO("TTSClient is using COMRPC");
+            m_priv = new TTSClientPrivateCOMRPC(callback, discardRtDispatching);
+            break;
+
+        case JSON:
+            TTSLOG_INFO("TTSClient is using JSONRPC");
+            m_priv = new TTSClientPrivateJsonRPC(callback, discardRtDispatching);
+            break;
+
+        case RTREMOTE:
+            TTSLOG_INFO("TTSClient is using rtRemote");
+            m_priv = new TTSClientPrivateRtRemote(callback, discardRtDispatching);
+            break;
     }
 }
 

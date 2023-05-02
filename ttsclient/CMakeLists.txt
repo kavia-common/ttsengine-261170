@@ -22,6 +22,7 @@ pkg_check_modules(WPEFRAMEWORK_SECURITYUTIL WPEFrameworkSecurityUtil)
 
 # Build TTS Service Client library
 set(TextToSpeechServiceClient_SOURCES
+        TextToSpeechServiceCOMRPC.cpp
         TextToSpeechService.cpp
         Service.cpp
         ../common/logger.cpp
@@ -33,6 +34,7 @@ set(TTSClient_SOURCES
         TTSClient.cpp
         TTSClientPrivateRtRemote.cpp
         TTSClientPrivateJsonRPC.cpp
+        TTSClientPrivateCOMRPC.cpp
         ../common/rt_msg_dispatcher.cpp
         ../common/glib_utils.cpp
    )
@@ -43,6 +45,10 @@ target_include_directories(TTSClient PUBLIC ${GLIB_INCLUDE_DIRS})
 
 if(NOT WPEFRAMEWORK_SECURITYUTIL_FOUND)
     add_definitions(-DSECURITY_TOKEN_ENABLED=0)
+endif()
+
+if(TTS_DEFAULT_BACKEND)
+    add_definitions(-DTTS_DEFAULT_BACKEND="${TTS_DEFAULT_BACKEND}")
 endif()
 
 target_link_libraries(TextToSpeechServiceClient PUBLIC

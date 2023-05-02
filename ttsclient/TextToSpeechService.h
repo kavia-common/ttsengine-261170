@@ -67,7 +67,8 @@ public:
 private:
     TextToSpeechService();
 
-    virtual bool shouldActivateOnCrash() { return m_restartOnCrash; }
+    // Monitor.json should take care of this
+    virtual bool shouldActivateOnCrash() { return false /*m_restartOnCrash*/; }
     virtual uint8_t maxRestartsInMonitoringPeriod() { return m_maxRestartAttempts; }
     virtual uint16_t healthThreshold() { return m_duration; }
     virtual bool shouldExcludeRequestedDeactivations() { return m_ignoreManualDeactivation; }

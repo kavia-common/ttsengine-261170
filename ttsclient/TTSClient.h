@@ -89,6 +89,12 @@ public:
 class TTSClientPrivateInterface;
 class TTSClient {
 public:
+    enum Backend {
+        COM,
+        JSON,
+        RTREMOTE
+    };
+
     static TTSClient *create(TTSConnectionCallback *connCallback, bool discardRtDispatching=false);
     virtual ~TTSClient();
 
@@ -121,7 +127,7 @@ public:
     TTS_Error getSpeechState(uint32_t sessionid, uint32_t speechid, SpeechState &state);
 
 private:
-    TTSClient(TTSConnectionCallback *client, bool discardRtDispatching=false);
+    TTSClient(Backend backend, TTSConnectionCallback *client, bool discardRtDispatching=false);
     TTSClient(TTSClient&) = delete;
 
     TTSClientPrivateInterface *m_priv;
