@@ -95,7 +95,7 @@ std::string Service::getSecurityToken(const std::string &payload)
     }
 
     if(endpoint.empty()) {
-        Core::File file("/etc/WPEFramework/config.json", false);
+        Core::File file("/etc/WPEFramework/config.json");
 
         if(file.Open(true)) {
             JsonObject config;
