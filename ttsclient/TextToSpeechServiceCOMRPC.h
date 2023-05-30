@@ -128,48 +128,44 @@ public:
 
         public:
             // ITextToSpeech::INotification
-            virtual void StateChanged(const string &data) override {
-                _parent.dispatchEvent(EventType::StateChange, data);
+            virtual void Enabled(const bool state) override {
+                _parent.dispatchEvent(EventType::StateChange,JsonValue((bool)state));
             }
 
-            virtual void VoiceChanged(const string &data) override {
-                _parent.dispatchEvent(EventType::VoiceChange, data);
+            virtual void VoiceChanged(const string voice) override {
+                _parent.dispatchEvent(EventType::VoiceChange,JsonValue((std::string)voice));
             }
 
-            virtual void WillSpeak(const string &) {
+            virtual void WillSpeak(const uint32_t ) {
                 // Ignore
             }
 
-            virtual void SpeechStart(const string &data) override {
-                _parent.dispatchEvent(EventType::SpeechStart, data);
+            virtual void SpeechStart(const uint32_t speechid) override {
+                _parent.dispatchEvent(EventType::SpeechStart,JsonValue((int)speechid));
             }
 
-            virtual void SpeechPause(const string &data) override {
-                _parent.dispatchEvent(EventType::SpeechPause, data);
+            virtual void SpeechPause(const uint32_t speechid) override {
+                _parent.dispatchEvent(EventType::SpeechPause, JsonValue((int)speechid));
             }
 
-            virtual void SpeechResume(const string &data) override {
-                _parent.dispatchEvent(EventType::SpeechResume, data);
+            virtual void SpeechResume(const uint32_t speechid) override {
+                _parent.dispatchEvent(EventType::SpeechResume, JsonValue((int)speechid));
             }
 
-            virtual void SpeechCancelled(const string &data) override {
-                _parent.dispatchEvent(EventType::SpeechCancel, data);
+            virtual void SpeechInterrupted(const uint32_t speechid) override {
+                _parent.dispatchEvent(EventType::SpeechInterrupt, JsonValue((int)speechid));
             }
 
-            virtual void SpeechInterrupted(const string &data) override {
-                _parent.dispatchEvent(EventType::SpeechInterrupt, data);
+            virtual void NetworkError(const uint32_t speechid) override {
+                _parent.dispatchEvent(EventType::NetworkError, JsonValue((int)speechid));
             }
 
-            virtual void NetworkError(const string &data) override {
-                _parent.dispatchEvent(EventType::NetworkError, data);
+            virtual void PlaybackError(const uint32_t speechid) override {
+                _parent.dispatchEvent(EventType::PlaybackError, JsonValue((int)speechid));
             }
 
-            virtual void PlaybackError(const string &data) override {
-                _parent.dispatchEvent(EventType::PlaybackError, data);
-            }
-
-            virtual void SpeechComplete(const string &data) override {
-                _parent.dispatchEvent(EventType::SpeechComplete, data);
+            virtual void SpeechComplete(const uint32_t speechid) override {
+                _parent.dispatchEvent(EventType::SpeechComplete, JsonValue((int)speechid));
             }
 
             BEGIN_INTERFACE_MAP(Notification)
@@ -195,13 +191,23 @@ public:
     void registerClient(Client *client);
     void unregisterClient(Client *client);
 
-    bool invoke(std::string method, JsonObject &request, JsonObject &response);
+    bool setConfiguration(Exchange::ITextToSpeech::Configuration &ttsconfig);
+    bool getConfiguration(Exchange::ITextToSpeech::Configuration &ttsconfig);
+    bool listVoices(string &language,std::vector<std::string> &voices);
+    bool isSpeaking(uint32_t &speechid,bool &isspeaking);
+    bool getSpeechState(uint32_t &speechid,Exchange::ITextToSpeech::SpeechState &state);
+    bool isEnabled(bool &enable);
+    bool enableTTS(bool &enable);
+    bool speak(string &text,uint32_t &speechid);
+    bool pause(uint32_t &speechid);
+    bool resume(uint32_t &speechid);
+    bool cancel(uint32_t &speechid);
 
 private:
     TextToSpeechServiceCOMRPC();
 
-    void dispatchEvent(EventType event, const string &data);
-    void dispatchEventOnWorker(EventType event, const string data);
+    void dispatchEvent(EventType event, const JsonValue &params);
+    void dispatchEventOnWorker(EventType event, const JsonValue params);
 
     bool m_initialized;
     uint8_t m_pendingInitAttempts;

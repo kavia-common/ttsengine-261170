@@ -82,7 +82,7 @@ TextToSpeechServiceCOMRPC::TextToSpeechServiceCOMRPC()
     , m_registeredSpeechEventHandlers(false)
     , m_engine(Core::ProxyType<RPC::InvokeServerType<1, 0, 4>>::Create())
     , m_comChannel(Core::ProxyType<RPC::CommunicatorClient>::Create(getConnectionEndpoint(), Core::ProxyType<Core::IIPCServer>(m_engine)))
-    , m_remoteObject(nullptr)  
+    , m_remoteObject(nullptr)
     , m_notification(this)
     , m_worker(this)
 {
@@ -91,6 +91,7 @@ TextToSpeechServiceCOMRPC::TextToSpeechServiceCOMRPC()
 
 TextToSpeechServiceCOMRPC::~TextToSpeechServiceCOMRPC()
 {
+    uninitialize();
 }
 
 bool TextToSpeechServiceCOMRPC::isActive(bool /*force*/)
@@ -184,34 +185,28 @@ void TextToSpeechServiceCOMRPC::unregisterClient(Client *client)
         m_clients.erase(it);
 }
 
-void TextToSpeechServiceCOMRPC::dispatchEvent(EventType event, const string &data)
+void TextToSpeechServiceCOMRPC::dispatchEvent(EventType event, const JsonValue &params)
 {
-    m_worker.post([event, data](TextToSpeechServiceCOMRPC *service) {
-        service->dispatchEventOnWorker(event, data);
+    m_worker.post([event, params](TextToSpeechServiceCOMRPC *service) {
+        service->dispatchEventOnWorker(event, params);
     });
 }
 
-void TextToSpeechServiceCOMRPC::dispatchEventOnWorker(EventType event, const string data)
+void TextToSpeechServiceCOMRPC::dispatchEventOnWorker(EventType event, const JsonValue params)
 {
     int speechid = 0;
     bool enabled = false;
     std::string voice;
-    bool dispatch = true;;
-
-    JsonObject params;
-    params.FromString(data);
+    bool dispatch = true;
 
     if(event == StateChange) {
-        dispatch = params.HasLabel("state");
-        enabled = dispatch ? params["state"].Boolean() : false;
+        enabled = params.Boolean();
         TTSLOG_INFO("%s(StateChange), state=%s", __FUNCTION__, enabled ? "enabled" : "disabled");
     } else if (event == VoiceChange) {
-        dispatch = params.HasLabel("voice");
-        voice = dispatch ? params["voice"].String() : "";
+        voice = params.String();
         TTSLOG_INFO("%s(VoiceChange), voice=%s", __FUNCTION__, voice.c_str());
     } else {
-        dispatch = params.HasLabel("speechid");
-        speechid = dispatch ? params["speechid"].Number() : 0;
+        speechid = params.Number();
         TTSLOG_INFO("%s(SpeechEvent-%d), servicespeecid=%d", __FUNCTION__, (int)event, speechid);
     }
 
@@ -234,49 +229,147 @@ void TextToSpeechServiceCOMRPC::dispatchEventOnWorker(EventType event, const str
     }
 }
 
-bool TextToSpeechServiceCOMRPC::invoke(std::string method, JsonObject &request, JsonObject &response)
+bool TextToSpeechServiceCOMRPC::setConfiguration(Exchange::ITextToSpeech::Configuration &ttsconfig)
 {
     uint32_t ret = Core::ERROR_NONE;
-
     initialize();
-
+    Exchange::ITextToSpeech::TTSErrorDetail status;
     if(!isActive()) {
         TTSLOG_ERROR("Callsign \"%s\" is not active (or) COM channel is couldn't be opened", TEXTTOSPEECH_CALLSIGN);
         return false;
     }
 
-    std::string input, output;
-    request.ToString(input);
+    ret = m_remoteObject->SetConfiguration(ttsconfig,status);
+    return ret == Core::ERROR_NONE;
+}
 
-    if(method == "enabletts") {
-        ret = m_remoteObject->Enable(input, output);
-    } else if(method == "isttsenabled") {
-        ret = m_remoteObject->IsEnabled(input, output);
-    } else if(method == "listvoices") {
-        ret = m_remoteObject->ListVoices(input, output);
-    } else if(method == "speak") {
-        ret = m_remoteObject->Speak(input, output);
-    } else if(method == "cancel") {
-        ret = m_remoteObject->Cancel(input, output);
-    } else if(method == "pause") {
-        ret = m_remoteObject->Pause(input, output);
-    } else if(method == "resume") {
-        ret = m_remoteObject->Resume(input, output);
-    } else if(method == "isspeaking") {
-        ret = m_remoteObject->IsSpeaking(input, output);
-    } else if(method == "getspeechstate") {
-        ret = m_remoteObject->GetSpeechState(input, output);
-    } else if(method == "setttsconfiguration") {
-        ret = m_remoteObject->SetConfiguration(input, output);
-    } else if(method == "getttsconfiguration") {
-        ret = m_remoteObject->GetConfiguration(input, output);
-    } else {
-        TTSLOG_ERROR("Invalid method \"%s\" invocation", !method.empty() ? method.c_str() : "");
+bool TextToSpeechServiceCOMRPC::getSpeechState(uint32_t &speechid,  Exchange::ITextToSpeech::SpeechState &state)
+{
+    uint32_t ret = Core::ERROR_NONE;
+    initialize();
+    if(!isActive()) {
+        TTSLOG_ERROR("Callsign \"%s\" is not active (or) COM channel is couldn't be opened", TEXTTOSPEECH_CALLSIGN);
         return false;
     }
+    ret = m_remoteObject->GetSpeechState(speechid,state);
+    return ret == Core::ERROR_NONE;
+}
 
-    response.FromString(output);
+bool TextToSpeechServiceCOMRPC::isSpeaking(uint32_t &speechid,bool &isspeaking)
+{
+    uint32_t ret = Core::ERROR_NONE;
+    Exchange::ITextToSpeech::SpeechState istate;
+    initialize();
+    if(!isActive()) {
+        TTSLOG_ERROR("Callsign \"%s\" is not active (or) COM channel is couldn't be opened", TEXTTOSPEECH_CALLSIGN);
+        return false;
+    }
+    ret = m_remoteObject->GetSpeechState(speechid,istate);
+    isspeaking = (istate ==  Exchange::ITextToSpeech::SpeechState::SPEECH_IN_PROGRESS);
+    return ret == Core::ERROR_NONE;
+}
 
+bool  TextToSpeechServiceCOMRPC::isEnabled(bool &enable)
+{
+    uint32_t ret = Core::ERROR_NONE;
+    initialize();
+    if(!isActive()) {
+       TTSLOG_ERROR("Callsign \"%s\" is not active (or) COM channel is couldn't be opened", TEXTTOSPEECH_CALLSIGN);
+       return false;
+    }
+    ret = static_cast<const WPEFramework::Exchange::ITextToSpeech*>(m_remoteObject)->Enable(enable);
+    return ret == Core::ERROR_NONE;
+}
+
+bool  TextToSpeechServiceCOMRPC::enableTTS(bool &enable)
+{
+    uint32_t ret = Core::ERROR_NONE;
+    initialize();
+    const bool update = enable;
+    if(!isActive()) {
+        TTSLOG_ERROR("Callsign \"%s\" is not active (or) COM channel is couldn't be opened", TEXTTOSPEECH_CALLSIGN);
+        return false;
+    }
+    ret = m_remoteObject->Enable(update);
+    return ret == Core::ERROR_NONE;
+}
+
+bool TextToSpeechServiceCOMRPC::speak(string &text,uint32_t &speechid)
+{
+    uint32_t ret = Core::ERROR_NONE;
+    Exchange::ITextToSpeech::TTSErrorDetail status;
+    initialize();
+    if(!isActive()) {
+        TTSLOG_ERROR("Callsign \"%s\" is not active (or) COM channel is couldn't be opened", TEXTTOSPEECH_CALLSIGN);
+        return false;
+    }
+    ret = m_remoteObject->Speak(text,speechid,status);
+    return ret == Core::ERROR_NONE;
+}
+
+bool TextToSpeechServiceCOMRPC::pause(uint32_t &speechid)
+{
+    uint32_t ret = Core::ERROR_NONE;
+    Exchange::ITextToSpeech::TTSErrorDetail status;
+    initialize();
+    if(!isActive()) {
+        TTSLOG_ERROR("Callsign \"%s\" is not active (or) COM channel is couldn't be opened", TEXTTOSPEECH_CALLSIGN);
+        return false;
+    }
+    ret = m_remoteObject->Pause(speechid,status);
+    return ret == Core::ERROR_NONE;
+}
+
+bool TextToSpeechServiceCOMRPC::resume(uint32_t &speechid)
+{
+    uint32_t ret = Core::ERROR_NONE;
+    Exchange::ITextToSpeech::TTSErrorDetail status;
+    initialize();
+     if(!isActive()) {
+        TTSLOG_ERROR("Callsign \"%s\" is not active (or) COM channel is couldn't be opened", TEXTTOSPEECH_CALLSIGN);
+        return false;
+    }
+    ret = m_remoteObject->Resume(speechid,status);
+    return ret == Core::ERROR_NONE;
+}
+
+bool TextToSpeechServiceCOMRPC::cancel(uint32_t &speechid)
+{
+    uint32_t ret = Core::ERROR_NONE;
+    initialize();
+    if(!isActive()) {
+        TTSLOG_ERROR("Callsign \"%s\" is not active (or) COM channel is couldn't be opened", TEXTTOSPEECH_CALLSIGN);
+        return false;
+    }
+    ret = m_remoteObject->Cancel(speechid);
+    return ret == Core::ERROR_NONE;
+}
+
+bool TextToSpeechServiceCOMRPC::getConfiguration(Exchange::ITextToSpeech::Configuration &ttsconfig)
+{
+    uint32_t ret = Core::ERROR_NONE;
+    initialize();
+    if(!isActive()) {
+        TTSLOG_ERROR("Callsign \"%s\" is not active (or) COM channel is couldn't be opened", TEXTTOSPEECH_CALLSIGN);
+        return false;
+    }
+    ret = m_remoteObject->GetConfiguration(ttsconfig);
+    return ret == Core::ERROR_NONE;
+}
+
+bool TextToSpeechServiceCOMRPC::listVoices(string &language,std::vector<std::string> &voices)
+{
+    uint32_t ret = Core::ERROR_NONE;
+    RPC::IStringIterator* voice = nullptr;
+    string element;
+    if(!isActive()) {
+        TTSLOG_ERROR("Callsign \"%s\" is not active (or) COM channel is couldn't be opened", TEXTTOSPEECH_CALLSIGN);
+        return false;
+    }
+    ret = m_remoteObject->ListVoices(language,voice);
+    while (voice->Next(element) == true) {
+        voices.push_back(element);
+    }
     return ret == Core::ERROR_NONE;
 }
 

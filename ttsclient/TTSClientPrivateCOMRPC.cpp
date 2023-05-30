@@ -73,65 +73,49 @@ TTSClientPrivateCOMRPC::~TTSClientPrivateCOMRPC() {
 }
 
 TTS_Error TTSClientPrivateCOMRPC::enableTTS(bool enable) {
-    JsonObject request, response;
-    request["enabletts"] = enable;
-    if(!TextToSpeechServiceCOMRPC::Instance()->invoke("enabletts", request, response)) {
+    if(!TextToSpeechServiceCOMRPC::Instance()->enableTTS(enable)) {
         TTSLOG_ERROR("Couldn't %s TTS", enable ? "enable" : "disable");
         return TTS_FAIL;
     }
-
     return TTS_OK;
 }
 
 TTS_Error TTSClientPrivateCOMRPC::listVoices(std::string &language, std::vector<std::string> &voices) {
-    JsonObject request, response;
-    request["language"] = language;
-    if(!TextToSpeechServiceCOMRPC::Instance()->invoke("listvoices", request, response)) {
+    if(!TextToSpeechServiceCOMRPC::Instance()->listVoices(language,voices)) {
         TTSLOG_ERROR("Couldn't retrieve voice list");
         return TTS_FAIL;
     }
-
-    if(response.HasLabel("voices")) {
-        auto voicearray = response["voices"].Array();
-        uint32_t len = voicearray.Length();
-        for(uint32_t i = 0; i < len; i++)
-            voices.push_back(voicearray[i].String());
-    }
-
     return TTS_OK;
 }
 
-TTS_Error TTSClientPrivateCOMRPC::setTTSConfiguration(Configuration &config) {
-    JsonObject request, response;
-    request["ttsEndPoint"] = config.ttsEndPoint;
-    request["ttsEndPointSecured"] = config.ttsEndPointSecured;
-    request["language"] = config.language;
-    request["voice"] = config.voice;
-    request["volume"] = std::to_string(config.volume);
-    request["rate"] = (int)config.rate;
 
-    if(!TextToSpeechServiceCOMRPC::Instance()->invoke("setttsconfiguration", request, response)) {
+TTS_Error TTSClientPrivateCOMRPC::setTTSConfiguration(Configuration &config) {
+    Exchange::ITextToSpeech::Configuration ttsconfig;
+    ttsconfig.ttsEndPoint= config.ttsEndPoint;
+    ttsconfig.ttsEndPointSecured = config.ttsEndPointSecured;
+    ttsconfig.language = config.language;
+    ttsconfig.voice = config.voice;
+    ttsconfig.volume = (uint8_t) config.volume;
+    ttsconfig.rate = config.rate;
+    if(!TextToSpeechServiceCOMRPC::Instance()->setConfiguration(ttsconfig)) {
         TTSLOG_ERROR("Couldn't set default configuration");
         return TTS_FAIL;
     }
-
     return TTS_OK;
 }
 
 TTS_Error TTSClientPrivateCOMRPC::getTTSConfiguration(Configuration &config) {
-    JsonObject request, response;
-    if(!TextToSpeechServiceCOMRPC::Instance()->invoke("getttsconfiguration", request, response)) {
-        TTSLOG_ERROR("Couldn't get configuration");
+    Exchange::ITextToSpeech::Configuration ttsconfig;
+    if(!TextToSpeechServiceCOMRPC::Instance()->getConfiguration(ttsconfig)) {
+        TTSLOG_ERROR("Couldn't get default configuration");
         return TTS_FAIL;
     }
-
-    config.ttsEndPoint = response["ttsendpoint"].String();
-    config.ttsEndPointSecured = response["ttsendpointsecured"].String();
-    config.language = response["language"].String();
-    config.voice = response["voice"].String();
-    config.volume = std::stod(response["volume"].String());
-    config.rate = response["rate"].Number();
-
+    config.ttsEndPoint= ttsconfig.ttsEndPoint;
+    config.ttsEndPointSecured = ttsconfig.ttsEndPointSecured;
+    config.language = ttsconfig.language;
+    config.voice = ttsconfig.voice;
+    config.volume = (double) ttsconfig.volume;
+    config.rate = ttsconfig.rate;
     return TTS_OK;
 }
 
@@ -144,13 +128,11 @@ bool TTSClientPrivateCOMRPC::isTTSEnabled(bool force) {
     if(!force) {
         return m_ttsEnabled;
     } else {
-        JsonObject request, response;
-        if(!TextToSpeechServiceCOMRPC::Instance()->invoke("isttsenabled", request, response)) {
+
+        if(!TextToSpeechServiceCOMRPC::Instance()->isEnabled(m_ttsEnabled)) {
             TTSLOG_ERROR("Couldn't retrieve TTS enabled/disabled detail");
             return false;
         }
-
-        m_ttsEnabled = response.HasLabel("isenabled") && response["isenabled"].Boolean();
         TTSLOG_VERBOSE("TTS is %s", m_ttsEnabled ? "enabled" : "disabled");
         return m_ttsEnabled;
     }
@@ -191,22 +173,12 @@ TTS_Error TTSClientPrivateCOMRPC::speak(uint32_t sessionId, SpeechData& data) {
     TextToSpeechServiceCOMRPC::Instance()->registerSpeechEventHandlers();
 
     m_lastSpeechId = 0;
-    JsonObject request, response;
-    request["text"] = data.text;
-    request["callsign"] = m_callsign;
-    if(!TextToSpeechServiceCOMRPC::Instance()->invoke("speak", request, response)) {
-        TTSLOG_ERROR("Coudn't speak, %d..Error code: %d", m_ttsEnabled,response["TTS_Status"].Number());
+    if(!TextToSpeechServiceCOMRPC::Instance()->speak(data.text, m_lastSpeechId)) {
         return TTS_FAIL;
     }
 
-    if(response.HasLabel("speechid")) {
-        m_lastSpeechId = response["speechid"].Number();
-        bool success = m_requestedSpeeches.add(data.id, m_lastSpeechId);
-        TTSLOG_INFO("Requested speech with clientid-%d, serviceid-%d, is_duplicate_client_id=%d", data.id, m_lastSpeechId, !success);
-    } else {
-        TTSLOG_ERROR("Requested speech with clientid-%d, text-%s doesn't return valid serviceid", data.id, data.text.c_str());
-    }
-
+    bool success = m_requestedSpeeches.add(data.id, m_lastSpeechId);
+    TTSLOG_INFO("Requested speech with clientid-%d, serviceid-%d, is_duplicate_client_id=%d", data.id, m_lastSpeechId, !success);    
     return TTS_OK;
 }
 
@@ -225,9 +197,7 @@ TTS_Error TTSClientPrivateCOMRPC::abort(uint32_t sessionId, bool clearPending) {
         return TTS_OK;
     }
 
-    JsonObject request, response;
-    request["speechid"] = m_lastSpeechId;
-    if(!TextToSpeechServiceCOMRPC::Instance()->invoke("cancel", request, response)) {
+    if(!TextToSpeechServiceCOMRPC::Instance()->cancel(m_lastSpeechId)) {
         TTSLOG_ERROR("Coudn't abort");
         return TTS_FAIL;
     }
@@ -250,9 +220,7 @@ TTS_Error TTSClientPrivateCOMRPC::pause(uint32_t sessionId, uint32_t speechId) {
         return TTS_OK;
     }
 
-    JsonObject request, response;
-    request["speechid"] = serviceid;
-    if(!TextToSpeechServiceCOMRPC::Instance()->invoke("pause", request, response)) {
+    if(!TextToSpeechServiceCOMRPC::Instance()->pause(serviceid)) {
         TTSLOG_ERROR("Coudn't pause");
         return TTS_FAIL;
     }
@@ -275,9 +243,7 @@ TTS_Error TTSClientPrivateCOMRPC::resume(uint32_t sessionId, uint32_t speechId) 
         return TTS_OK;
     }
 
-    JsonObject request, response;
-    request["speechid"] = serviceid;
-    if(!TextToSpeechServiceCOMRPC::Instance()->invoke("resume", request, response)) {
+    if(!TextToSpeechServiceCOMRPC::Instance()->resume(serviceid)) {
         TTSLOG_ERROR("Coudn't resume");
         return TTS_FAIL;
     }
@@ -294,14 +260,13 @@ bool TTSClientPrivateCOMRPC::isSpeaking(uint32_t sessionId) {
         return false;
     }
 
-    JsonObject request, response;
-    request["speechid"] = m_lastSpeechId;
-    if(!TextToSpeechServiceCOMRPC::Instance()->invoke("isspeaking", request, response)) {
+    bool isspeaking = false;
+    if(!TextToSpeechServiceCOMRPC::Instance()->isSpeaking(m_lastSpeechId, isspeaking)) {
         TTSLOG_ERROR("isspeaking query failed");
         return false;
     }
 
-    return response.HasLabel("speaking") ? response["speaking"].Boolean() : false;
+    return isspeaking;
 }
 
 TTS_Error TTSClientPrivateCOMRPC::getSpeechState(uint32_t sessionId, uint32_t speechId, SpeechState &state) {
@@ -313,20 +278,16 @@ TTS_Error TTSClientPrivateCOMRPC::getSpeechState(uint32_t sessionId, uint32_t sp
         TTSLOG_WARNING("No speech in progress");
         return TTS_OK;
     }
-
-    JsonObject request, response;
-    request["speechid"] = serviceid;
-    if(!TextToSpeechServiceCOMRPC::Instance()->invoke("getspeechstate", request, response)) {
+    Exchange::ITextToSpeech::SpeechState istate;
+    if(!TextToSpeechServiceCOMRPC::Instance()->getSpeechState(serviceid,istate)) {
         TTSLOG_ERROR("Couldn't retrieve speech state");
         return TTS_FAIL;
     }
-    state = response.HasLabel("speechstate") ? (SpeechState)response["speechstate"].Number() : SPEECH_NOT_FOUND;
-
+    state = (SpeechState) istate;
     return TTS_OK;
 }
 
-void TTSClientPrivateCOMRPC::onTTSStateChange(bool enabled)
-{
+void TTSClientPrivateCOMRPC::onTTSStateChange(bool enabled) {
     m_lastSpeechId = 0;
     m_ttsEnabled = enabled;
     if(m_connectionCallback) {
@@ -335,15 +296,14 @@ void TTSClientPrivateCOMRPC::onTTSStateChange(bool enabled)
     }
 }
 
-void TTSClientPrivateCOMRPC::onVoiceChange(std::string voice)
-{
+void TTSClientPrivateCOMRPC::onVoiceChange(std::string voice) {
     if(m_connectionCallback) {
         TTSLOG_INFO("Got voice_changed event from TTS Manager %p, new voice = %s", this, voice.c_str());
         m_connectionCallback->onVoiceChanged(voice);
     }
 }
-void TTSClientPrivateCOMRPC::onSpeechStart(uint32_t serviceSpeechId)
-{
+
+void TTSClientPrivateCOMRPC::onSpeechStart(uint32_t serviceSpeechId) {
     uint32_t clientSpeechId = m_requestedSpeeches.getClientId(serviceSpeechId);
     if(clientSpeechId && m_sessionCallback) {
         SpeechData data(clientSpeechId);
@@ -352,8 +312,7 @@ void TTSClientPrivateCOMRPC::onSpeechStart(uint32_t serviceSpeechId)
     }
 }
 
-void TTSClientPrivateCOMRPC::onSpeechPause(uint32_t serviceSpeechId)
-{
+void TTSClientPrivateCOMRPC::onSpeechPause(uint32_t serviceSpeechId) {
     uint32_t clientSpeechId = m_requestedSpeeches.getClientId(serviceSpeechId);
     if(clientSpeechId && m_sessionCallback) {
         TTSLOG_INFO("Got paused event from session %u", DEFAULT_SESSION_ID);
@@ -361,8 +320,7 @@ void TTSClientPrivateCOMRPC::onSpeechPause(uint32_t serviceSpeechId)
     }
 }
 
-void TTSClientPrivateCOMRPC::onSpeechResume(uint32_t serviceSpeechId)
-{
+void TTSClientPrivateCOMRPC::onSpeechResume(uint32_t serviceSpeechId) {
     uint32_t clientSpeechId = m_requestedSpeeches.getClientId(serviceSpeechId);
     if(clientSpeechId && m_sessionCallback) {
         TTSLOG_INFO("Got resumed event from session %u", DEFAULT_SESSION_ID);
@@ -370,8 +328,7 @@ void TTSClientPrivateCOMRPC::onSpeechResume(uint32_t serviceSpeechId)
     }
 }
 
-void TTSClientPrivateCOMRPC::onSpeechCancel(uint32_t serviceSpeechId)
-{
+void TTSClientPrivateCOMRPC::onSpeechCancel(uint32_t serviceSpeechId) {
     uint32_t clientSpeechId = m_requestedSpeeches.removeServiceId(serviceSpeechId);
     if(clientSpeechId && m_sessionCallback) {
         TTSLOG_INFO("Got cancelled event from session %u, speech id %u", DEFAULT_SESSION_ID);
@@ -379,8 +336,7 @@ void TTSClientPrivateCOMRPC::onSpeechCancel(uint32_t serviceSpeechId)
     }
 }
 
-void TTSClientPrivateCOMRPC::onSpeechInterrupt(uint32_t serviceSpeechId)
-{
+void TTSClientPrivateCOMRPC::onSpeechInterrupt(uint32_t serviceSpeechId) {
     uint32_t clientSpeechId = m_requestedSpeeches.removeServiceId(serviceSpeechId);
     if(clientSpeechId && m_sessionCallback) {
         TTSLOG_INFO("Got interrupted event from session %u", DEFAULT_SESSION_ID);
@@ -388,8 +344,7 @@ void TTSClientPrivateCOMRPC::onSpeechInterrupt(uint32_t serviceSpeechId)
     }
 }
 
-void TTSClientPrivateCOMRPC::onNetworkError(uint32_t serviceSpeechId)
-{
+void TTSClientPrivateCOMRPC::onNetworkError(uint32_t serviceSpeechId) {
     uint32_t clientSpeechId = m_requestedSpeeches.removeServiceId(serviceSpeechId);
     if(clientSpeechId && m_sessionCallback) {
         TTSLOG_INFO("Got networkerror event from session %u", DEFAULT_SESSION_ID);
@@ -397,8 +352,7 @@ void TTSClientPrivateCOMRPC::onNetworkError(uint32_t serviceSpeechId)
     }
 }
 
-void TTSClientPrivateCOMRPC::onPlaybackError(uint32_t serviceSpeechId)
-{
+void TTSClientPrivateCOMRPC::onPlaybackError(uint32_t serviceSpeechId) {
     uint32_t clientSpeechId = m_requestedSpeeches.removeServiceId(serviceSpeechId);
     if(clientSpeechId && m_sessionCallback) {
         TTSLOG_INFO("Got playbackerror event from session %u", DEFAULT_SESSION_ID);
@@ -406,8 +360,7 @@ void TTSClientPrivateCOMRPC::onPlaybackError(uint32_t serviceSpeechId)
     }
 }
 
-void TTSClientPrivateCOMRPC::onSpeechComplete(uint32_t serviceSpeechId)
-{
+void TTSClientPrivateCOMRPC::onSpeechComplete(uint32_t serviceSpeechId) {
     uint32_t clientSpeechId = m_requestedSpeeches.removeServiceId(serviceSpeechId);
     if(clientSpeechId && m_sessionCallback) {
         SpeechData data(clientSpeechId);
